@@ -20,7 +20,7 @@ export function Prompts() {
     isLoading,
   } = useQuery<PromptsResponse>("/prompts?limit=1000&include_inactive=true");
 
-  const getPromptItems = (data: PromptsResponse | undefined): Prompt[] => {
+  const getPromptItems = (data: PromptsResponse): Prompt[] => {
     if (Array.isArray(data)) return data;
     return data?.prompts ?? [];
   };
@@ -50,7 +50,7 @@ export function Prompts() {
   };
 
   const promptGroups = buildPromptGroups(
-    getPromptItems(promptsData),
+    getPromptItems(promptsData ?? []),
     intl.formatMessage({ id: "prompts.group.local.name" }),
   );
 
