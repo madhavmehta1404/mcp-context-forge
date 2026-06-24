@@ -1,12 +1,9 @@
 {
   "prompts.title": "Prompts",
+  "prompts.loading": "Loading prompts, please wait...",
+  "prompts.error.loading": "Error loading prompts",
   "prompts.add.title": "Add prompts",
   "prompts.add.description": "Connect a MCP server to load prompts automatically, or build a reusable template with named arguments.",
   "prompts.actions.menu": "More actions",
-  "prompts.group.ghRepoTasks.name": "GH repo tasks",
-  "prompts.group.ghRepoTasks.prompt.workersPromptFull": "workers-prompt-full",
-  "prompts.group.ghRepoTasks.prompt.datasetDetails": "Dataset Details",
-  "prompts.group.ghRepoTasks.prompt.modelDetails": "Model Details",
-  "prompts.group.ghRepoTasks.prompt.paperSummary": "Paper Summary",
-  "prompts.group.ghRepoTasks.prompt.userSummary": "User Summary"
+  "prompts.group.local.name": "Local prompts"
 }

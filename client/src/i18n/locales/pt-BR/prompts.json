@@ -1,12 +1,9 @@
 {
   "prompts.title": "Prompts",
+  "prompts.loading": "Carregando prompts, aguarde...",
+  "prompts.error.loading": "Erro ao carregar prompts",
   "prompts.add.title": "Adicionar prompts",
   "prompts.add.description": "Conecte um servidor MCP para carregar prompts automaticamente ou crie um modelo reutilizável com argumentos nomeados.",
   "prompts.actions.menu": "Mais ações",
-  "prompts.group.ghRepoTasks.name": "Tarefas do repositório GH",
-  "prompts.group.ghRepoTasks.prompt.workersPromptFull": "workers-prompt-full",
-  "prompts.group.ghRepoTasks.prompt.datasetDetails": "Detalhes do conjunto de dados",
-  "prompts.group.ghRepoTasks.prompt.modelDetails": "Detalhes do modelo",
-  "prompts.group.ghRepoTasks.prompt.paperSummary": "Resumo do artigo",
-  "prompts.group.ghRepoTasks.prompt.userSummary": "Resumo do usuário"
+  "prompts.group.local.name": "Prompts locais"
 }
