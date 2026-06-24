@@ -75,6 +75,10 @@ export const handlers = [
     });
   }),
 
+  http.get("*/prompts", () => {
+    return HttpResponse.json([]);
+  }),
+
   // Mock gateway delete endpoint
   http.delete("*/gateways/:id", () => {
     return HttpResponse.json({ success: true });

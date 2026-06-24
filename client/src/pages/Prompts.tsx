@@ -116,6 +116,7 @@ export function Prompts() {
                   </div>
                   <CardTitle className="text-base">{group.name}</CardTitle>
                 </div>
+                {/* TODO: Add edit and delete functionality for these prompt menu options. */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
