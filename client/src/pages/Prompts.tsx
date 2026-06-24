@@ -1,25 +1,63 @@
+import { useMemo } from "react";
 import { EllipsisVertical, MessageSquareCode, Plus } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useQuery } from "@/hooks/useQuery";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { Prompt, PromptGroup, PromptsResponse } from "@/types/prompts";
 
 export function Prompts() {
   const intl = useIntl();
+  const {
+    data: promptsData,
+    error,
+    isLoading,
+  } = useQuery<PromptsResponse>("/prompts?limit=1000&include_inactive=true");
 
-  const promptGroups = [
-    {
-      id: "gh-repo-tasks",
-      nameMessageId: "prompts.group.ghRepoTasks.name",
-      prompts: [
-        "prompts.group.ghRepoTasks.prompt.workersPromptFull",
-        "prompts.group.ghRepoTasks.prompt.datasetDetails",
-        "prompts.group.ghRepoTasks.prompt.modelDetails",
-        "prompts.group.ghRepoTasks.prompt.paperSummary",
-        "prompts.group.ghRepoTasks.prompt.userSummary",
-      ],
-    },
-  ];
+  const promptGroups = useMemo(() => {
+    const getPromptItems = (data: PromptsResponse | undefined): Prompt[] => {
+      if (Array.isArray(data)) return data;
+      return data?.prompts ?? [];
+    };
+
+    const getPromptLabel = (prompt: Prompt): string =>
+      prompt.displayName || prompt.originalName || prompt.name;
+
+    const buildPromptGroups = (prompts: Prompt[], localGroupName: string): PromptGroup[] => {
+      const groups = new Map<string, PromptGroup>();
+
+      for (const prompt of prompts) {
+        const groupName = prompt.gatewaySlug || localGroupName;
+        const groupId = prompt.gatewayId || prompt.gatewaySlug || "local-prompts";
+
+        if (!groups.has(groupId)) {
+          groups.set(groupId, {
+            id: groupId,
+            name: groupName,
+            prompts: [],
+          });
+        }
+
+        groups.get(groupId)!.prompts.push(getPromptLabel(prompt));
+      }
+
+      return Array.from(groups.values());
+    };
+
+    const apiGroups = buildPromptGroups(
+      getPromptItems(promptsData),
+      intl.formatMessage({ id: "prompts.group.local.name" }),
+    );
+
+    return apiGroups;
+  }, [intl, promptsData]);
 
   return (
     <div className="space-y-6">
@@ -28,6 +66,31 @@ export function Prompts() {
           {intl.formatMessage({ id: "prompts.title" })}
         </h1>
       </div>
+
+      {isLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          className="flex items-center justify-center py-8"
+        >
+          <span className="sr-only">{intl.formatMessage({ id: "prompts.loading" })}</span>
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-blue-600 dark:border-gray-700 dark:border-t-blue-400" />
+        </div>
+      )}
+
+      {error && (
+        <div
+          className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-900/20"
+          role="alert"
+          aria-live="assertive"
+        >
+          <h3 className="mb-1 font-semibold">
+            {intl.formatMessage({ id: "prompts.error.loading" })}
+          </h3>
+          <p className="text-red-800 dark:text-red-200">{error.message}</p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="group/card transition-colors hover:bg-muted/50">
@@ -56,29 +119,39 @@ export function Prompts() {
                   <div className="flex h-6 w-6 items-center justify-center rounded bg-green-400">
                     <MessageSquareCode className="h-4 w-4 text-neutral-950" />
                   </div>
-                  <CardTitle className="text-base">
-                    {intl.formatMessage({ id: group.nameMessageId })}
-                  </CardTitle>
+                  <CardTitle className="text-base">{group.name}</CardTitle>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 opacity-0 transition-opacity group-hover/card:opacity-100"
-                  aria-label={intl.formatMessage({ id: "prompts.actions.menu" })}
-                >
-                  <EllipsisVertical className="h-4 w-4" />
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 opacity-0 transition-opacity group-hover/card:opacity-100"
+                      aria-label={intl.formatMessage({ id: "prompts.actions.menu" })}
+                    >
+                      <EllipsisVertical className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem>
+                      {intl.formatMessage({ id: "common.button.delete" })}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem>
+                      {intl.formatMessage({ id: "common.button.edit" })}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </CardHeader>
             <CardContent>
               <div className="flex flex-wrap gap-2">
-                {group.prompts.map((promptMessageId) => (
+                {group.prompts.map((prompt) => (
                   <Badge
-                    key={promptMessageId}
+                    key={prompt}
                     variant="secondary"
                     className="cursor-pointer px-2 py-1 text-xs font-normal transition-colors hover:bg-secondary/80"
                   >
-                    {intl.formatMessage({ id: promptMessageId })}
+                    {prompt}
                   </Badge>
                 ))}
               </div>
