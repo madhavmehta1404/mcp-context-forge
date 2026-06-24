@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { EllipsisVertical, MessageSquareCode, Plus } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,43 +20,39 @@ export function Prompts() {
     isLoading,
   } = useQuery<PromptsResponse>("/prompts?limit=1000&include_inactive=true");
 
-  const promptGroups = useMemo(() => {
-    const getPromptItems = (data: PromptsResponse | undefined): Prompt[] => {
-      if (Array.isArray(data)) return data;
-      return data?.prompts ?? [];
-    };
+  const getPromptItems = (data: PromptsResponse | undefined): Prompt[] => {
+    if (Array.isArray(data)) return data;
+    return data?.prompts ?? [];
+  };
 
-    const getPromptLabel = (prompt: Prompt): string =>
-      prompt.displayName || prompt.originalName || prompt.name;
+  const getPromptLabel = (prompt: Prompt): string =>
+    prompt.displayName || prompt.originalName || prompt.name;
 
-    const buildPromptGroups = (prompts: Prompt[], localGroupName: string): PromptGroup[] => {
-      const groups = new Map<string, PromptGroup>();
+  const buildPromptGroups = (prompts: Prompt[], localGroupName: string): PromptGroup[] => {
+    const groups = new Map<string, PromptGroup>();
 
-      for (const prompt of prompts) {
-        const groupName = prompt.gatewaySlug || localGroupName;
-        const groupId = prompt.gatewayId || prompt.gatewaySlug || "local-prompts";
+    for (const prompt of prompts) {
+      const groupName = prompt.gatewaySlug || localGroupName;
+      const groupId = prompt.gatewayId || prompt.gatewaySlug || "local-prompts";
 
-        if (!groups.has(groupId)) {
-          groups.set(groupId, {
-            id: groupId,
-            name: groupName,
-            prompts: [],
-          });
-        }
-
-        groups.get(groupId)!.prompts.push(getPromptLabel(prompt));
+      if (!groups.has(groupId)) {
+        groups.set(groupId, {
+          id: groupId,
+          name: groupName,
+          prompts: [],
+        });
       }
 
-      return Array.from(groups.values());
-    };
+      groups.get(groupId)!.prompts.push(getPromptLabel(prompt));
+    }
 
-    const apiGroups = buildPromptGroups(
-      getPromptItems(promptsData),
-      intl.formatMessage({ id: "prompts.group.local.name" }),
-    );
+    return Array.from(groups.values());
+  };
 
-    return apiGroups;
-  }, [intl, promptsData]);
+  const promptGroups = buildPromptGroups(
+    getPromptItems(promptsData),
+    intl.formatMessage({ id: "prompts.group.local.name" }),
+  );
 
   return (
     <div className="space-y-6">
