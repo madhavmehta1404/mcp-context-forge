@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@/hooks/useQuery";
+import { useRouter } from "@/router";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +15,7 @@ import type { Prompt, PromptGroup, PromptsResponse } from "@/types/prompts";
 
 export function Prompts() {
   const intl = useIntl();
+  const { navigate } = useRouter();
   const {
     data: promptsData,
     error,
@@ -88,7 +90,19 @@ export function Prompts() {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card className="group/card transition-colors hover:bg-muted/50">
+        <Card
+          role="button"
+          tabIndex={0}
+          aria-label={intl.formatMessage({ id: "prompts.add.title" })}
+          className="group/card cursor-pointer transition-colors hover:bg-muted/50"
+          onClick={() => navigate("/app/prompts/add")}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              navigate("/app/prompts/add");
+            }
+          }}
+        >
           <CardHeader>
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
