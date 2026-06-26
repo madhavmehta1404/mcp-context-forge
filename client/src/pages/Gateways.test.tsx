@@ -48,6 +48,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn().mockResolvedValue({ servers: [] }),
+      setData: vi.fn(),
     });
   });
 
@@ -65,6 +66,7 @@ describe("Gateways", () => {
       isLoading: true,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -80,6 +82,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -162,6 +165,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -228,6 +232,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -279,6 +284,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -338,6 +344,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -391,6 +398,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -442,6 +450,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -516,6 +525,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -539,6 +549,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -555,6 +566,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -571,6 +583,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -580,6 +593,7 @@ describe("Gateways", () => {
         isLoading: false,
         execute: vi.fn(),
         refetch: vi.fn(),
+        setData: vi.fn(),
       };
     });
 
@@ -696,6 +710,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch,
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -768,6 +783,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch,
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -832,6 +848,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch,
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -885,6 +902,7 @@ describe("Gateways", () => {
       isLoading: false,
       execute: vi.fn(),
       refetch: vi.fn(),
+      setData: vi.fn(),
     });
 
     renderWithProviders(<Gateways />);
@@ -943,6 +961,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -953,6 +972,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -963,6 +983,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -973,6 +994,7 @@ describe("Gateways", () => {
           isLoading: false,
           execute: vi.fn(),
           refetch: vi.fn(),
+          setData: vi.fn(),
         };
       }
 
@@ -982,6 +1004,7 @@ describe("Gateways", () => {
         isLoading: false,
         execute: vi.fn(),
         refetch: vi.fn(),
+        setData: vi.fn(),
       };
     });
 

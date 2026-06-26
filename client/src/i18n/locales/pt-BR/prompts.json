@@ -1,0 +1,9 @@
+{
+  "prompts.title": "Prompts",
+  "prompts.loading": "Carregando prompts, aguarde...",
+  "prompts.error.loading": "Erro ao carregar prompts",
+  "prompts.add.title": "Adicionar prompts",
+  "prompts.add.description": "Conecte um servidor MCP para carregar prompts automaticamente ou crie um modelo reutilizável com argumentos nomeados.",
+  "prompts.actions.menu": "Mais ações",
+  "prompts.group.local.name": "Prompts locais"
+}
