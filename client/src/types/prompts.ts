@@ -6,6 +6,8 @@ export interface Prompt {
   gatewayId?: string | null;
   gatewaySlug?: string | null;
   description?: string | null;
+  tags?: Array<{ id: string; label: string }>;
+  arguments?: PromptArgument[];
 }
 
 export interface PromptArgument {

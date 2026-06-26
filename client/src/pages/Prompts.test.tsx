@@ -96,8 +96,6 @@ describe("Prompts", () => {
     expect(screen.getByText("Summarize PR")).toBeInTheDocument();
     expect(screen.getByText("prompt_original_name")).toBeInTheDocument();
     expect(screen.getByText("local_prompt")).toBeInTheDocument();
-    expect(screen.getAllByText("Gateway one")).toHaveLength(2);
-    expect(screen.getByText("Local prompts")).toBeInTheDocument();
   });
 
   it("renders prompts from wrapped prompt responses", async () => {

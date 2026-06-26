@@ -29,9 +29,12 @@ export function Prompts() {
   const getPromptLabel = (prompt: Prompt): string =>
     prompt.displayName || prompt.originalName || prompt.name;
 
-  const localPromptLabel = intl.formatMessage({ id: "prompts.group.local.name" });
+  const getPromptDescription = (prompt: Prompt): string | null => {
+    const desc = prompt.description;
+    if (!desc || desc.trim() === "" || desc.trim().toLowerCase() === "none") return null;
+    return desc;
+  };
 
-  const getPromptSource = (prompt: Prompt): string => prompt.gatewaySlug || localPromptLabel;
   const promptItems = getPromptItems(promptsData ?? []);
 
   return (
@@ -72,7 +75,7 @@ export function Prompts() {
           role="button"
           tabIndex={0}
           aria-label={intl.formatMessage({ id: "prompts.add.title" })}
-          className="group/card cursor-pointer transition-colors hover:bg-muted/50"
+          className="group/card min-h-[140px] cursor-pointer transition-colors hover:bg-muted/50"
           onClick={() => navigate("/app/prompts/add")}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -99,7 +102,7 @@ export function Prompts() {
         </Card>
 
         {promptItems.map((prompt) => (
-          <Card key={prompt.id} className="group/card transition-colors hover:bg-muted/50">
+          <Card key={prompt.id} className="group/card min-h-[140px] transition-colors hover:bg-muted/50">
             <CardHeader>
               <div className="flex items-start justify-between">
                 <div className="flex min-w-0 items-start gap-3">
@@ -108,7 +111,6 @@ export function Prompts() {
                   </div>
                   <div className="min-w-0">
                     <CardTitle className="truncate text-base">{getPromptLabel(prompt)}</CardTitle>
-                    <CardDescription className="mt-1">{getPromptSource(prompt)}</CardDescription>
                   </div>
                 </div>
                 {/* TODO: Add edit and delete functionality for these prompt menu options. */}
@@ -133,12 +135,42 @@ export function Prompts() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
+              {(() => {
+                const description = getPromptDescription(prompt);
+                if (!description) return null;
+                return (
+                  <CardDescription className="mt-3 line-clamp-2">
+                    {description}
+                  </CardDescription>
+                );
+              })()}
             </CardHeader>
-            {prompt.description && (
-              <CardContent>
-                <p className="line-clamp-2 text-sm text-muted-foreground">{prompt.description}</p>
-              </CardContent>
-            )}
+            {(() => {
+              const hasTags = (prompt.tags?.length ?? 0) + (prompt.arguments?.length ?? 0) > 0;
+              if (!hasTags) return null;
+              return (
+                <CardContent className="-mt-1">
+                  <div className="flex flex-wrap gap-1">
+                    {prompt.tags?.map((tag) => (
+                      <span
+                        key={tag.id}
+                        className="inline-flex items-center rounded bg-tool-badge-bg px-1.5 py-1 text-[10px] font-medium leading-none text-white"
+                      >
+                        {tag.label}
+                      </span>
+                    ))}
+                    {prompt.arguments?.map((arg) => (
+                      <span
+                        key={arg.name}
+                        className="inline-flex items-center rounded bg-tool-badge-bg px-1.5 py-1 text-[10px] font-medium leading-none text-white"
+                      >
+                        {arg.name}
+                      </span>
+                    ))}
+                  </div>
+                </CardContent>
+              );
+            })()}
           </Card>
         ))}
       </div>
