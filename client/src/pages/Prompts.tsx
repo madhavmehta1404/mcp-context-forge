@@ -154,7 +154,7 @@ export function Prompts() {
                     {prompt.tags?.map((tag) => (
                       <span
                         key={tag.id}
-                        className="inline-flex items-center rounded bg-tool-badge-bg px-1.5 py-1 text-[10px] font-medium leading-none text-white"
+                        className="inline-flex items-center rounded bg-tool-badge-bg px-1.5 py-1 text-[10px] font-medium leading-none text-tool-badge-fg"
                       >
                         {tag.label}
                       </span>
@@ -162,7 +162,7 @@ export function Prompts() {
                     {prompt.arguments?.map((arg) => (
                       <span
                         key={arg.name}
-                        className="inline-flex items-center rounded bg-tool-badge-bg px-1.5 py-1 text-[10px] font-medium leading-none text-white"
+                        className="inline-flex items-center rounded bg-tool-badge-bg px-1.5 py-1 text-[10px] font-medium leading-none text-tool-badge-fg"
                       >
                         {arg.name}
                       </span>
