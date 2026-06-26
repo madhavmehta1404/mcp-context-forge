@@ -2,7 +2,6 @@ import { EllipsisVertical, MessageSquareCode, Plus } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@/hooks/useQuery";
 import { useRouter } from "@/router";
 import {
@@ -11,7 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { Prompt, PromptGroup, PromptsResponse } from "@/types/prompts";
+import type { Prompt, PromptsResponse } from "@/types/prompts";
 
 export function Prompts() {
   const intl = useIntl();
@@ -30,31 +29,10 @@ export function Prompts() {
   const getPromptLabel = (prompt: Prompt): string =>
     prompt.displayName || prompt.originalName || prompt.name;
 
-  const buildPromptGroups = (prompts: Prompt[], localGroupName: string): PromptGroup[] => {
-    const groups = new Map<string, PromptGroup>();
+  const localPromptLabel = intl.formatMessage({ id: "prompts.group.local.name" });
 
-    for (const prompt of prompts) {
-      const groupName = prompt.gatewaySlug || localGroupName;
-      const groupId = prompt.gatewayId || prompt.gatewaySlug || "local-prompts";
-
-      if (!groups.has(groupId)) {
-        groups.set(groupId, {
-          id: groupId,
-          name: groupName,
-          prompts: [],
-        });
-      }
-
-      groups.get(groupId)!.prompts.push(getPromptLabel(prompt));
-    }
-
-    return Array.from(groups.values());
-  };
-
-  const promptGroups = buildPromptGroups(
-    getPromptItems(promptsData ?? []),
-    intl.formatMessage({ id: "prompts.group.local.name" }),
-  );
+  const getPromptSource = (prompt: Prompt): string => prompt.gatewaySlug || localPromptLabel;
+  const promptItems = getPromptItems(promptsData ?? []);
 
   return (
     <div className="space-y-6">
@@ -120,15 +98,18 @@ export function Prompts() {
           </CardHeader>
         </Card>
 
-        {promptGroups.map((group) => (
-          <Card key={group.id} className="group/card transition-colors hover:bg-muted/50">
+        {promptItems.map((prompt) => (
+          <Card key={prompt.id} className="group/card transition-colors hover:bg-muted/50">
             <CardHeader>
               <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-start gap-3">
                   <div className="flex h-6 w-6 items-center justify-center rounded bg-green-400">
                     <MessageSquareCode className="h-4 w-4 text-neutral-950" />
                   </div>
-                  <CardTitle className="text-base">{group.name}</CardTitle>
+                  <div className="min-w-0">
+                    <CardTitle className="truncate text-base">{getPromptLabel(prompt)}</CardTitle>
+                    <CardDescription className="mt-1">{getPromptSource(prompt)}</CardDescription>
+                  </div>
                 </div>
                 {/* TODO: Add edit and delete functionality for these prompt menu options. */}
                 <DropdownMenu>
@@ -153,19 +134,11 @@ export function Prompts() {
                 </DropdownMenu>
               </div>
             </CardHeader>
-            <CardContent>
-              <div className="flex flex-wrap gap-2">
-                {group.prompts.map((prompt) => (
-                  <Badge
-                    key={prompt}
-                    variant="secondary"
-                    className="cursor-pointer px-2 py-1 text-xs font-normal transition-colors hover:bg-secondary/80"
-                  >
-                    {prompt}
-                  </Badge>
-                ))}
-              </div>
-            </CardContent>
+            {prompt.description && (
+              <CardContent>
+                <p className="line-clamp-2 text-sm text-muted-foreground">{prompt.description}</p>
+              </CardContent>
+            )}
           </Card>
         ))}
       </div>

@@ -5,6 +5,7 @@ export interface Prompt {
   originalName?: string;
   gatewayId?: string | null;
   gatewaySlug?: string | null;
+  description?: string | null;
 }
 
 export interface PromptArgument {
@@ -14,12 +15,6 @@ export interface PromptArgument {
 }
 
 export type PromptsResponse = Prompt[] | { prompts?: Prompt[] };
-
-export interface PromptGroup {
-  id: string;
-  name: string;
-  prompts: string[];
-}
 
 export interface PromptFormData {
   name: string;

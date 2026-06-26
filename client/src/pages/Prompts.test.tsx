@@ -65,7 +65,7 @@ describe("Prompts", () => {
     expect(window.location.pathname).toBe("/app/prompts/add");
   });
 
-  it("requests prompts and renders returned prompts grouped by gateway", async () => {
+  it("requests prompts and renders each returned prompt as its own card", async () => {
     let requestedUrl: URL | undefined;
     const prompts = [
       createPrompt({ id: "prompt-1", displayName: "Summarize PR" }),
@@ -89,16 +89,15 @@ describe("Prompts", () => {
 
     renderPrompts();
 
-    await waitFor(() => {
-      expect(screen.getByText("Gateway one")).toBeInTheDocument();
-    });
+    await screen.findByText("Summarize PR");
 
     expect(requestedUrl?.searchParams.get("limit")).toBe("1000");
     expect(requestedUrl?.searchParams.get("include_inactive")).toBe("true");
     expect(screen.getByText("Summarize PR")).toBeInTheDocument();
     expect(screen.getByText("prompt_original_name")).toBeInTheDocument();
-    expect(screen.getByText("Local prompts")).toBeInTheDocument();
     expect(screen.getByText("local_prompt")).toBeInTheDocument();
+    expect(screen.getAllByText("Gateway one")).toHaveLength(2);
+    expect(screen.getByText("Local prompts")).toBeInTheDocument();
   });
 
   it("renders prompts from wrapped prompt responses", async () => {
