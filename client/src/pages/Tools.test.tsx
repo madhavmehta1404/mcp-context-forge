@@ -108,6 +108,50 @@ describe("Tools", () => {
     expect(screen.getByText("Tool 3")).toBeInTheDocument();
   });
 
+  it("requests the tool list with include_inactive=true so deactivated tools stay listed", async () => {
+    let requestUrl: URL | null = null;
+    server.use(
+      http.get("/tools", ({ request }) => {
+        requestUrl = new URL(request.url);
+        return HttpResponse.json([]);
+      }),
+    );
+
+    renderWithRouter(<Tools />);
+
+    await waitFor(() => {
+      expect(requestUrl).not.toBeNull();
+    });
+
+    expect(requestUrl!.searchParams.get("include_inactive")).toBe("true");
+    expect(requestUrl!.searchParams.get("limit")).toBe("0");
+  });
+
+  it("lists inactive tools and shows their 'Inactive' status in the details panel", async () => {
+    // A gateway whose only tool is deactivated — it must still appear so it can be re-activated.
+    const mockTools: Tool[] = [createMockTool(1, "inactive-gateway", false, true)];
+    server.use(http.get("/tools", () => HttpResponse.json(mockTools)));
+
+    const user = userEvent.setup();
+    renderWithRouter(<Tools />);
+
+    await waitFor(() => {
+      expect(screen.getByText("inactive-gateway")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByLabelText("More options for inactive-gateway"));
+    await user.click(await screen.findByText("View Details"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("region", { name: /Tools for inactive-gateway/i }),
+      ).toBeInTheDocument();
+    });
+
+    // The deactivated tool's status row reads "Inactive"
+    expect(screen.getByText("Inactive")).toBeInTheDocument();
+  });
+
   it("renders Add tools card", async () => {
     server.use(http.get("/tools", () => HttpResponse.json([])));
 
@@ -1102,6 +1146,137 @@ describe("Tools", () => {
     });
   });
 
+  describe("Toggle Tool (Activate/Deactivate)", () => {
+    // Helper: load tools, open the details panel for a given gateway, and return userEvent
+    async function openDetailsPanel(gatewaySlug: string) {
+      const user = userEvent.setup();
+      await user.click(screen.getByLabelText(`More options for ${gatewaySlug}`));
+      await user.click(await screen.findByText("View Details"));
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: new RegExp(`Tools for ${gatewaySlug}`, "i") }),
+        ).toBeInTheDocument();
+      });
+      return user;
+    }
+
+    beforeEach(() => {
+      vi.mocked(toast.success).mockClear();
+      vi.mocked(toast.error).mockClear();
+    });
+
+    it("shows Deactivate for an enabled tool and Edit, Deactivate, Delete in order", async () => {
+      const mockTools: Tool[] = [createMockTool(1, "test-gateway", true, true)];
+      server.use(http.get("/tools", () => HttpResponse.json(mockTools)));
+      renderWithRouter(<Tools />);
+      await waitFor(() => expect(screen.getByText("test-gateway")).toBeInTheDocument());
+
+      const user = await openDetailsPanel("test-gateway");
+      await user.click(screen.getByLabelText("More options"));
+
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((el) => el.textContent)).toEqual(["Edit", "Deactivate", "Delete"]);
+    });
+
+    it("deactivates an active tool, patches the single tool, and shows a success toast", async () => {
+      const activeTool = createMockTool(1, "test-gateway", true, true);
+      const inactiveTool = { ...activeTool, enabled: false };
+
+      let listFetches = 0;
+      server.use(
+        // The list is fetched once on mount; the toggle must NOT trigger another list fetch.
+        http.get("/tools", () => {
+          listFetches += 1;
+          return HttpResponse.json([activeTool]);
+        }),
+        http.post("/tools/tool-1/state", ({ request }) => {
+          expect(new URL(request.url).searchParams.get("activate")).toBe("false");
+          return HttpResponse.json({ status: "success", tool: inactiveTool });
+        }),
+        // Only the affected tool is re-fetched and patched into the list.
+        http.get("/tools/tool-1", () => HttpResponse.json(inactiveTool)),
+      );
+
+      renderWithRouter(<Tools />);
+      await waitFor(() => expect(screen.getByText("test-gateway")).toBeInTheDocument());
+
+      const user = await openDetailsPanel("test-gateway");
+      // Status starts as Active
+      expect(screen.getByText("Active")).toBeInTheDocument();
+
+      await user.click(screen.getByLabelText("More options"));
+      await user.click(await screen.findByText("Deactivate"));
+
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Tool 1"));
+      });
+
+      // Status row reflects the patched single tool
+      await waitFor(() => {
+        expect(screen.getByText("Inactive")).toBeInTheDocument();
+      });
+
+      // The whole list was fetched only once (on mount), not again after the toggle
+      expect(listFetches).toBe(1);
+    });
+
+    it("activates an inactive tool and shows a success toast", async () => {
+      const inactiveTool = createMockTool(1, "test-gateway", false, true);
+      const activeTool = { ...inactiveTool, enabled: true };
+
+      server.use(
+        http.get("/tools", () => HttpResponse.json([inactiveTool])),
+        http.post("/tools/tool-1/state", ({ request }) => {
+          expect(new URL(request.url).searchParams.get("activate")).toBe("true");
+          return HttpResponse.json({ status: "success", tool: activeTool });
+        }),
+        http.get("/tools/tool-1", () => HttpResponse.json(activeTool)),
+      );
+
+      renderWithRouter(<Tools />);
+      await waitFor(() => expect(screen.getByText("test-gateway")).toBeInTheDocument());
+
+      const user = await openDetailsPanel("test-gateway");
+      expect(screen.getByText("Inactive")).toBeInTheDocument();
+
+      await user.click(screen.getByLabelText("More options"));
+      await user.click(await screen.findByText("Activate"));
+
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Tool 1"));
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("Active")).toBeInTheDocument();
+      });
+    });
+
+    it("shows an error toast and leaves status unchanged when the request fails", async () => {
+      const activeTool = createMockTool(1, "test-gateway", true, true);
+      server.use(
+        http.get("/tools", () => HttpResponse.json([activeTool])),
+        http.post("/tools/tool-1/state", () =>
+          HttpResponse.json({ detail: "Permission denied" }, { status: 403 }),
+        ),
+      );
+
+      renderWithRouter(<Tools />);
+      await waitFor(() => expect(screen.getByText("test-gateway")).toBeInTheDocument());
+
+      const user = await openDetailsPanel("test-gateway");
+      await user.click(screen.getByLabelText("More options"));
+      await user.click(await screen.findByText("Deactivate"));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Permission denied");
+      });
+
+      // Status is unchanged
+      expect(screen.getByText("Active")).toBeInTheDocument();
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Tool Interface Extended Fields", () => {
     it("handles tools with displayName field", async () => {
       const mockTools: Tool[] = [
@@ -1286,6 +1461,324 @@ describe("Tools", () => {
 
       // Schemas are stored but not displayed in the card view
       expect(screen.getByText("Tool 1")).toBeInTheDocument();
+    });
+  });
+
+  // Optimistic delete
+
+  describe("Optimistic delete", () => {
+    async function setup(mockTools: Tool[], gatewaySlug: string) {
+      server.use(http.get("/tools", () => HttpResponse.json(mockTools)));
+      renderWithRouter(<Tools />);
+      await waitFor(() => expect(screen.getByText(gatewaySlug)).toBeInTheDocument());
+
+      const user = userEvent.setup();
+      await user.click(screen.getByLabelText(`More options for ${gatewaySlug}`));
+      await user.click(await screen.findByText("View Details"));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("region", { name: new RegExp(`Tools for ${gatewaySlug}`, "i") }),
+        ).toBeInTheDocument(),
+      );
+      return { user };
+    }
+
+    beforeEach(() => {
+      vi.mocked(toast.success).mockClear();
+      vi.mocked(toast.error).mockClear();
+      server.resetHandlers();
+    });
+
+    it("removes the tool badge from the card grid immediately on confirm (before API responds)", async () => {
+      const mockTools = [createMockTool(1, "opt-gateway")];
+
+      let resolveDelete!: () => void;
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete(
+          "/tools/tool-1",
+          () =>
+            new Promise<Response>((resolve) => {
+              resolveDelete = () => resolve(new Response(null, { status: 204 }));
+            }),
+        ),
+      );
+
+      renderWithRouter(<Tools />);
+      await waitFor(() => expect(screen.getByText("opt-gateway")).toBeInTheDocument());
+
+      expect(screen.getByText("Tool 1")).toBeInTheDocument();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByLabelText("More options for opt-gateway"));
+      await user.click(await screen.findByText("View Details"));
+      await waitFor(() =>
+        expect(screen.getByRole("region", { name: /Tools for opt-gateway/i })).toBeInTheDocument(),
+      );
+
+      await user.click(screen.getByLabelText("More options"));
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(screen.queryByText("Tool 1")).not.toBeInTheDocument();
+      });
+
+      resolveDelete();
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Tool 1"));
+      });
+    });
+
+    it("rolls back: tool badge reappears in card grid when delete API fails", async () => {
+      const mockTools = [createMockTool(1, "rollback-gateway")];
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete("/tools/tool-1", () =>
+          HttpResponse.json({ detail: "Server error" }, { status: 500 }),
+        ),
+      );
+
+      renderWithRouter(<Tools />);
+      await waitFor(() => expect(screen.getByText("rollback-gateway")).toBeInTheDocument());
+
+      const user = userEvent.setup();
+      await user.click(screen.getByLabelText("More options for rollback-gateway"));
+      await user.click(await screen.findByText("View Details"));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("region", { name: /Tools for rollback-gateway/i }),
+        ).toBeInTheDocument(),
+      );
+
+      await user.click(screen.getByLabelText("More options"));
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Server error");
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("1 tool")).toBeInTheDocument();
+      });
+    });
+
+    it("details panel closes immediately when the only tool in a group is deleted", async () => {
+      const mockTools = [createMockTool(1, "solo-gateway")];
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete("/tools/tool-1", () => new HttpResponse(null, { status: 204 })),
+      );
+
+      const { user } = await setup(mockTools, "solo-gateway");
+
+      await user.click(screen.getByLabelText("More options"));
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("region", { name: /Tools for solo-gateway/i }),
+        ).not.toBeInTheDocument();
+      });
+    });
+
+    it("details panel stays open when one tool is deleted from a multi-tool group", async () => {
+      const mockTools = [createMockTool(1, "multi-gateway"), createMockTool(2, "multi-gateway")];
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete("/tools/tool-1", () => new HttpResponse(null, { status: 204 })),
+      );
+
+      const { user } = await setup(mockTools, "multi-gateway");
+
+      const moreOptionsButtons = screen.getAllByLabelText("More options");
+      await user.click(moreOptionsButtons[0]);
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: /Tools for multi-gateway/i }),
+        ).toBeInTheDocument();
+      });
+
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Tool 1"));
+      });
+    });
+
+    it("deleted tool row is removed from panel immediately while remaining tool stays visible", async () => {
+      const mockTools = [createMockTool(1, "panel-gateway"), createMockTool(2, "panel-gateway")];
+
+      let resolveDelete!: () => void;
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete(
+          "/tools/tool-1",
+          () =>
+            new Promise<Response>((resolve) => {
+              resolveDelete = () => resolve(new Response(null, { status: 204 }));
+            }),
+        ),
+      );
+
+      const { user } = await setup(mockTools, "panel-gateway");
+
+      const panel = screen.getByRole("region", { name: /Tools for panel-gateway/i });
+
+      expect(within(panel).getAllByText("Tool 1").length).toBeGreaterThan(0);
+      expect(within(panel).getAllByText("Tool 2").length).toBeGreaterThan(0);
+
+      const moreOptionsButtons = screen.getAllByLabelText("More options");
+      await user.click(moreOptionsButtons[0]);
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(within(panel).queryByText("Tool 1")).not.toBeInTheDocument();
+      });
+      expect(within(panel).getAllByText("Tool 2").length).toBeGreaterThan(0);
+
+      resolveDelete();
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Tool 1"));
+      });
+    });
+
+    it("details panel re-opens after rollback when group had multiple tools", async () => {
+      const mockTools = [createMockTool(1, "reopen-gateway"), createMockTool(2, "reopen-gateway")];
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete("/tools/tool-1", () =>
+          HttpResponse.json({ detail: "Forbidden" }, { status: 403 }),
+        ),
+      );
+
+      const { user } = await setup(mockTools, "reopen-gateway");
+
+      const moreOptionsButtons = screen.getAllByLabelText("More options");
+      await user.click(moreOptionsButtons[0]);
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("region", { name: /Tools for reopen-gateway/i }),
+        ).toBeInTheDocument();
+      });
+
+      const panel = screen.getByRole("region", { name: /Tools for reopen-gateway/i });
+      expect(within(panel).getAllByText("Tool 1").length).toBeGreaterThan(0);
+      expect(within(panel).getAllByText("Tool 2").length).toBeGreaterThan(0);
+
+      expect(toast.error).toHaveBeenCalledWith("Forbidden");
+    });
+
+    it("shows generic error toast when delete returns no detail field", async () => {
+      const mockTools = [createMockTool(1, "err-gateway")];
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete("/tools/tool-1", () =>
+          HttpResponse.json({ message: "Unexpected error" }, { status: 500 }),
+        ),
+      );
+
+      const { user } = await setup(mockTools, "err-gateway");
+
+      await user.click(screen.getByLabelText("More options"));
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Failed to delete tool"));
+      });
+    });
+
+    it("rollback restores the exact pre-delete tool list captured via the updater", async () => {
+      const mockTools = [
+        createMockTool(1, "snapshot-gateway"),
+        createMockTool(2, "snapshot-gateway"),
+        createMockTool(3, "snapshot-gateway"),
+      ];
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete("/tools/tool-1", () =>
+          HttpResponse.json({ detail: "Conflict" }, { status: 409 }),
+        ),
+      );
+
+      const { user } = await setup(mockTools, "snapshot-gateway");
+
+      const moreOptionsButtons = screen.getAllByLabelText("More options");
+      await user.click(moreOptionsButtons[0]);
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith("Conflict");
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("3 tools")).toBeInTheDocument();
+      });
+
+      const panel = screen.getByRole("region", { name: /Tools for snapshot-gateway/i });
+      expect(within(panel).getAllByText("Tool 1").length).toBeGreaterThan(0);
+      expect(within(panel).getAllByText("Tool 2").length).toBeGreaterThan(0);
+      expect(within(panel).getAllByText("Tool 3").length).toBeGreaterThan(0);
+    });
+
+    it("optimistic removal happens before API resolves even when delete is delayed", async () => {
+      const mockTools = [
+        createMockTool(10, "delayed-gateway"),
+        createMockTool(11, "delayed-gateway"),
+      ];
+
+      let resolveDelete!: () => void;
+      server.use(
+        http.get("/tools", () => HttpResponse.json(mockTools)),
+        http.delete(
+          "/tools/tool-10",
+          () =>
+            new Promise<Response>((resolve) => {
+              resolveDelete = () => resolve(new Response(null, { status: 204 }));
+            }),
+        ),
+      );
+
+      const { user } = await setup(mockTools, "delayed-gateway");
+
+      const panel = screen.getByRole("region", { name: /Tools for delayed-gateway/i });
+      expect(within(panel).getAllByText("Tool 10").length).toBeGreaterThan(0);
+      expect(within(panel).getAllByText("Tool 11").length).toBeGreaterThan(0);
+
+      const moreOptionsButtons = screen.getAllByLabelText("More options");
+      await user.click(moreOptionsButtons[0]);
+      await user.click(await screen.findByText("Delete"));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+      await waitFor(() => {
+        expect(within(panel).queryByText("Tool 10")).not.toBeInTheDocument();
+      });
+      expect(within(panel).getAllByText("Tool 11").length).toBeGreaterThan(0);
+
+      expect(toast.success).not.toHaveBeenCalled();
+
+      resolveDelete();
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Tool 10"));
+      });
     });
   });
 });

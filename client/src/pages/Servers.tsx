@@ -1,10 +1,12 @@
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { Plus } from "lucide-react";
+import { toast } from "sonner";
 import { MCPIcon } from "@/components/icons/MCPIcon";
 import { Button } from "@/components/ui/button";
 import { MCPServerForm } from "@/components/mcp-servers/MCPServerForm";
 import { ServersTable } from "@/components/servers/ServersTable";
 import { ConfirmDialog } from "@/components/servers/ConfirmDialog";
+import { TestConnectionDialog } from "@/components/servers/TestConnectionDialog";
 import { MCPServerDetailsPanel } from "@/components/servers/MCPServerDetailsPanel";
 import { useQuery } from "@/hooks/useQuery";
 import { api } from "@/api/client";
@@ -13,11 +15,13 @@ import { sanitizeError } from "@/utils/errors";
 import type { MCPServer, ServersResponse } from "@/types/server";
 import { Loading } from "@/components/ui/loading";
 import { InlineNotification } from "@/components/ui/inline-notification";
+import { useIntl } from "react-intl";
 
 // Pagination constants
 const DEFAULT_PAGE_SIZE = 10;
 
 export function Servers() {
+  const intl = useIntl();
   const [limit, setLimit] = useState(DEFAULT_PAGE_SIZE);
   const [allServers, setAllServers] = useState<MCPServer[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -25,10 +29,8 @@ export function Servers() {
   const [testDialogOpen, setTestDialogOpen] = useState(false);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [updateServerId, setUpdateServerId] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [testServerId, setTestServerId] = useState<string | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
-  const [testError, setTestError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedServerIdForDetails, setSelectedServerIdForDetails] = useState<string | null>(null);
   const [isDetailsDrawerOpen, setIsDetailsDrawerOpen] = useState(false);
@@ -97,34 +99,61 @@ export function Servers() {
     setDeleteDialogOpen(true);
   };
 
-  const confirmDelete = async () => {
+  const confirmDelete = useCallback(async () => {
     if (!selectedServerId) return;
 
+    const idToDelete = selectedServerId;
+    const previousServers = allServers;
+    const serverToDelete = allServers.find((s) => s.id === idToDelete);
+
+    setAllServers(allServers.filter((s) => s.id !== idToDelete));
+
+    const previousServerIdForDetails = selectedServerIdForDetails;
+    const previousDrawerOpen = isDetailsDrawerOpen;
+
+    if (selectedServerIdForDetails === idToDelete) {
+      setIsDetailsDrawerOpen(false);
+      setSelectedServerIdForDetails(null);
+    }
     setDeleteDialogOpen(false);
-    setDeleteError(null);
+    setSelectedServerId(null);
 
     try {
-      await serversApi.delete(selectedServerId);
-      setSelectedServerId(null);
-      await refetch();
+      await serversApi.delete(idToDelete);
+      toast.success(
+        intl.formatMessage(
+          { id: "mcpServer.delete.success" },
+          { name: serverToDelete?.name ?? idToDelete },
+        ),
+      );
+      try {
+        await refetch();
+      } catch (refreshErr) {
+        const errorMsg = sanitizeError(refreshErr);
+        console.error("Failed to refresh servers after deletion:", errorMsg);
+      }
     } catch (err) {
+      setAllServers(previousServers);
+      setSelectedServerIdForDetails(previousServerIdForDetails);
+      setIsDetailsDrawerOpen(previousDrawerOpen);
       const errorMsg = sanitizeError(err);
-      setDeleteError(errorMsg);
+      toast.error(intl.formatMessage({ id: "mcpServer.delete.errorTitle" }), {
+        description: errorMsg,
+      });
       console.error("Failed to delete server:", errorMsg);
     }
-  };
+  }, [
+    allServers,
+    selectedServerId,
+    selectedServerIdForDetails,
+    isDetailsDrawerOpen,
+    refetch,
+    intl,
+  ]);
 
-  const handleTest = async (id: string) => {
-    setTestError(null);
-    try {
-      const result = await serversApi.testConnection(id);
-      setTestResult(result.message);
-      setTestDialogOpen(true);
-    } catch (err) {
-      const errorMsg = sanitizeError(err);
-      setTestError(errorMsg);
-      console.error("Failed to test connection:", errorMsg);
-    }
+  const handleTest = (id: string) => {
+    setTestServerId(id);
+    setTestDialogOpen(true);
   };
 
   const handleToggleEnabled = useCallback(
@@ -225,18 +254,6 @@ export function Servers() {
             </div>
           )}
 
-          {deleteError && (
-            <div
-              className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6"
-              role="alert"
-              aria-live="assertive"
-              aria-atomic="true"
-            >
-              <h3 className="font-semibold mb-1">Error deleting server</h3>
-              <p className="text-red-800 dark:text-red-200">{deleteError}</p>
-            </div>
-          )}
-
           {toggleError && (
             <div className="mb-6">
               <InlineNotification
@@ -247,20 +264,12 @@ export function Servers() {
             </div>
           )}
 
-          {testError && (
-            <div className="mb-6">
-              <InlineNotification
-                type="error"
-                message={testError}
-                onDismiss={() => setTestError(null)}
-              />
-            </div>
-          )}
-
           {servers.length > 0 ? (
             <>
               <div className="flex justify-between items-center mb-6">
-                <h1 className="text-base font-semibold text-foreground">MCP Servers</h1>
+                <h1 className="text-base font-semibold text-foreground">
+                  {intl.formatMessage({ id: "mcpServer.title" })}
+                </h1>
                 <Button
                   variant="default"
                   className="h-7 rounded-sm px-4"
@@ -358,14 +367,15 @@ export function Servers() {
         onConfirm={confirmDelete}
       />
 
-      <ConfirmDialog
+      <TestConnectionDialog
         open={testDialogOpen}
         onOpenChange={setTestDialogOpen}
-        title="Connection Test Result"
-        description={testResult || "Testing connection..."}
-        confirmLabel="OK"
-        cancelLabel=""
-        onConfirm={() => setTestDialogOpen(false)}
+        serverName={
+          testServerId
+            ? servers.find((s) => s.id === testServerId)?.name || "Unknown Server"
+            : "Unknown Server"
+        }
+        serverUrl={testServerId ? servers.find((s) => s.id === testServerId)?.url || "" : ""}
       />
 
       <MCPServerDetailsPanel

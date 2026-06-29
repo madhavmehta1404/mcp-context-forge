@@ -1,11 +1,11 @@
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useCallback, useEffect } from "react";
 import { useIntl } from "react-intl";
 import { Plus, MoreHorizontal, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@/hooks/useQuery";
 import { toolsApi } from "@/api/tools";
 import { ApiError } from "@/api/client";
-import { extractApiErrorDetail } from "@/utils/errors";
+import { extractApiErrorDetail, sanitizeError } from "@/utils/errors";
 import type { Tool, ToolGroup } from "@/types/tool";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -165,8 +165,21 @@ export function Tools() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const [selectedToolName, setSelectedToolName] = useState<string | null>(null);
+  const [allTools, setAllTools] = useState<Tool[]>([]);
 
-  const { data: toolsData, error, isLoading, refetch } = useQuery<Tool[]>("/tools?limit=0");
+  // include_inactive=true so deactivated tools stay listed (and re-activatable);
+  // the backend filters them out by default.
+  const {
+    data: toolsData,
+    error,
+    isLoading,
+    refetch,
+    setData: setToolsData,
+  } = useQuery<Tool[]>("/tools?limit=0&include_inactive=true");
+
+  useEffect(() => {
+    if (toolsData) setAllTools(toolsData);
+  }, [toolsData]);
 
   const { data: editedToolData } = useQuery<Tool>(`/tools/${editingTool?.id}`, {
     enabled: Boolean(editingTool?.id),
@@ -175,9 +188,16 @@ export function Tools() {
   const toolForForm = editedToolData?.id === editingTool?.id ? editedToolData : editingTool;
 
   const restToolsLabel = intl.formatMessage({ id: "tools.restToolsGroup" });
-  const groups = useMemo(
-    () => buildGroups(toolsData ?? [], restToolsLabel),
-    [toolsData, restToolsLabel],
+  const groups = useMemo(() => buildGroups(allTools, restToolsLabel), [allTools, restToolsLabel]);
+
+  // Keep the open details panel pointed at the latest group data so status
+  // changes (e.g. activate/deactivate) are reflected once the list is updated.
+  const activeGroup = useMemo(
+    () =>
+      selectedGroup
+        ? (groups.find((g) => g.gatewaySlug === selectedGroup.gatewaySlug) ?? selectedGroup)
+        : null,
+    [groups, selectedGroup],
   );
 
   const handleFormSuccess = () => {
@@ -201,30 +221,100 @@ export function Tools() {
     setIsDetailsPanelOpen(false);
   };
 
+  const handleToggleTool = useCallback(
+    async (tool: Tool) => {
+      const name = tool.displayName || tool.name || tool.id;
+      const activate = !tool.enabled;
+
+      try {
+        await (activate ? toolsApi.activate(tool.id) : toolsApi.deactivate(tool.id));
+        // Refresh only the affected tool and patch it into the list, instead of
+        // refetching the whole catalog.
+        const updated = await toolsApi.get(tool.id);
+        setToolsData((prev) => prev?.map((t) => (t.id === updated.id ? updated : t)));
+        toast.success(
+          intl.formatMessage(
+            {
+              id: activate ? "tools.toggle.activateSuccess" : "tools.toggle.deactivateSuccess",
+            },
+            { name },
+          ),
+        );
+      } catch (err) {
+        let errorMessage = intl.formatMessage({ id: "tools.toggle.error" });
+
+        if (err instanceof ApiError) {
+          const detail = extractApiErrorDetail(err.body);
+          errorMessage =
+            detail ||
+            intl.formatMessage(
+              { id: "tools.toggle.errorWithMessage" },
+              {
+                message: err.message || intl.formatMessage({ id: "tools.toggle.errorUnknown" }),
+              },
+            );
+        } else if (err instanceof Error) {
+          errorMessage = intl.formatMessage(
+            { id: "tools.toggle.errorWithMessage" },
+            { message: err.message },
+          );
+        }
+
+        toast.error(errorMessage);
+      }
+    },
+    [setToolsData, intl],
+  );
+
   const handleDelete = useCallback(
     (id: string) => {
-      const tool = toolsData?.find((t) => t.id === id);
+      const tool = allTools.find((t) => t.id === id);
       setSelectedToolId(id);
       setSelectedToolName(tool?.displayName || tool?.name || id);
       setDeleteDialogOpen(true);
     },
-    [toolsData],
+    [allTools],
   );
 
   const confirmDelete = useCallback(async () => {
     if (!selectedToolId || !selectedToolName) return;
 
+    const idToDelete = selectedToolId;
+    const nameToDelete = selectedToolName;
+
+    const previousTools = allTools;
+    const previousGroup = selectedGroup
+      ? { ...selectedGroup, tools: selectedGroup.tools.map((t) => ({ ...t })) }
+      : null;
+
+    setAllTools(allTools.filter((t) => t.id !== idToDelete));
+
+    const remainingGroupTools = selectedGroup?.tools.filter((t) => t.id !== idToDelete) ?? [];
+    const nextGroup =
+      selectedGroup && remainingGroupTools.length > 0
+        ? { ...selectedGroup, tools: remainingGroupTools }
+        : null;
+    setSelectedGroup(nextGroup);
+    if (!nextGroup) setIsDetailsPanelOpen(false);
+
     setDeleteDialogOpen(false);
+    setSelectedToolId(null);
+    setSelectedToolName(null);
 
     try {
-      await toolsApi.delete(selectedToolId);
-      toast.success(intl.formatMessage({ id: "tools.delete.success" }, { name: selectedToolName }));
-      setSelectedToolId(null);
-      setSelectedToolName(null);
-      setIsDetailsPanelOpen(false);
-      setSelectedGroup(null);
-      await refetch();
+      await toolsApi.delete(idToDelete);
+      toast.success(intl.formatMessage({ id: "tools.delete.success" }, { name: nameToDelete }));
+
+      try {
+        await refetch();
+      } catch (refreshErr) {
+        console.error("Failed to refresh tools after deletion:", sanitizeError(refreshErr));
+      }
     } catch (err) {
+      setAllTools(previousTools);
+      setSelectedGroup(previousGroup);
+      if (previousGroup) setIsDetailsPanelOpen(true);
+
       let errorMessage = intl.formatMessage({ id: "tools.delete.error" });
 
       if (err instanceof ApiError) {
@@ -246,7 +336,7 @@ export function Tools() {
 
       toast.error(errorMessage);
     }
-  }, [selectedToolId, selectedToolName, refetch, intl]);
+  }, [allTools, selectedToolId, selectedToolName, selectedGroup, refetch, intl]);
 
   return (
     <div className="p-6">
@@ -304,14 +394,15 @@ export function Tools() {
             </div>
           )}
 
-          {selectedGroup && (
+          {activeGroup && (
             <ToolDetailsPanel
-              tools={selectedGroup.tools}
-              gatewaySlug={selectedGroup.gatewaySlug}
+              tools={activeGroup.tools}
+              gatewaySlug={activeGroup.gatewaySlug}
               open={isDetailsPanelOpen}
               onClose={handleCloseDetails}
               onDeleteTool={handleDelete}
               onEditTool={handleEditTool}
+              onToggleTool={handleToggleTool}
             />
           )}
 
