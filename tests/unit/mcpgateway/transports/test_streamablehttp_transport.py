@@ -41,6 +41,7 @@ from starlette.types import Scope
 # Import module under test - we only need the specific classes / functions
 # ---------------------------------------------------------------------------
 from mcpgateway.services.oauth_manager import OAuthEnforcementUnavailableError, OAuthRequiredError
+from mcpgateway.services.mcp_apps import MCP_UI_EXTENSION
 from mcpgateway.transports import streamablehttp_transport as tr  # noqa: E402
 from mcpgateway.transports.streamablehttp_transport import (
     _MCPGATEWAY_CONTEXT_KEY,
@@ -57,6 +58,13 @@ from mcpgateway.transports.streamablehttp_transport import (
 InMemoryEventStore = tr.InMemoryEventStore  # alias
 streamable_http_auth = tr.streamable_http_auth
 SessionManagerWrapper = tr.SessionManagerWrapper
+
+
+def _read_content(result):
+    """Return the first SDK read-resource helper content item."""
+    assert isinstance(result, list)
+    assert len(result) == 1
+    return result[0].content
 
 
 def test_truthy_is_error_recognizes_snake_and_camel_case_flags():
@@ -1121,6 +1129,39 @@ async def test_list_tools_no_server_id(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_list_tools_projects_mcp_apps_meta(monkeypatch):
+    """Streamable cache-mode tools/list should project stored MCP Apps metadata."""
+    mock_db = MagicMock()
+    mock_tool = MagicMock()
+    mock_tool.name = "open_widget"
+    mock_tool.title = "Open Widget"
+    mock_tool.description = "Open widget"
+    mock_tool.input_schema = {"type": "object"}
+    mock_tool.output_schema = None
+    mock_tool.annotations = {}
+    mock_tool.extension_metadata = {MCP_UI_EXTENSION: {"resourceUri": "ui://widgets/example", "audience": ["model"]}}
+    app_only_tool = MagicMock()
+    app_only_tool.name = "widget_helper"
+    app_only_tool.extension_metadata = {MCP_UI_EXTENSION: {"audience": ["app"]}}
+
+    @asynccontextmanager
+    async def fake_get_db():
+        yield mock_db
+
+    monkeypatch.setattr("mcpgateway.services.mcp_apps.settings.mcpgateway_mcp_apps_enabled", True)
+    monkeypatch.setattr("mcpgateway.transports.streamablehttp_transport.get_db", fake_get_db)
+    monkeypatch.setattr(tool_service, "list_tools", AsyncMock(return_value=([mock_tool, app_only_tool], None)))
+
+    token = server_id_var.set(None)
+    result = await list_tools()
+    server_id_var.reset(token)
+
+    payload = result[0].model_dump(by_alias=True, exclude_none=True)
+    assert [tool.name for tool in result] == ["open_widget"]
+    assert payload["_meta"]["ui"]["resourceUri"] == "ui://widgets/example"
+
+
+@pytest.mark.asyncio
 async def test_list_tools_normalizes_null_description(monkeypatch):
     """Test list_tools normalizes null tool descriptions for MCP clients."""
     # First-Party
@@ -1725,6 +1766,8 @@ async def test_read_resource_success(monkeypatch):
     mock_result = MagicMock()
     mock_result.text = "resource content here"
     mock_result.blob = None  # Explicitly set to None so text is returned
+    mock_result.mime_type = "text/html;profile=mcp-app"
+    mock_result.meta = {"ui": {"prefersBorder": True}}
 
     @asynccontextmanager
     async def fake_get_db():
@@ -1736,7 +1779,9 @@ async def test_read_resource_success(monkeypatch):
     test_uri = AnyUrl("file:///test.txt")
     result = await read_resource(test_uri)
 
-    assert result == "resource content here"
+    assert _read_content(result) == "resource content here"
+    assert result[0].mime_type == "text/html;profile=mcp-app"
+    assert result[0].meta == {"ui": {"prefersBorder": True}}
 
 
 @pytest.mark.asyncio
@@ -4235,7 +4280,7 @@ async def test_read_resource_admin_bypass(monkeypatch):
     try:
         test_uri = AnyUrl("file:///admin.txt")
         result = await read_resource(test_uri)
-        assert result == "admin resource content"
+        assert _read_content(result) == "admin resource content"
         assert captured_kwargs["user"] == "admin@test.com"
         assert captured_kwargs["token_teams"] is None
     finally:
@@ -4265,7 +4310,7 @@ async def test_read_resource_returns_blob(monkeypatch):
 
     test_uri = AnyUrl("file:///binary.bin")
     result = await read_resource(test_uri)
-    assert result == b"binary content here"
+    assert _read_content(result) == b"binary content here"
 
 
 # ---------------------------------------------------------------------------
@@ -5475,7 +5520,7 @@ async def test_read_resource_non_admin_no_teams(monkeypatch):
     try:
         test_uri = AnyUrl("file:///public.txt")
         result = await read_resource(test_uri)
-        assert result == "public content"
+        assert _read_content(result) == "public content"
         assert captured_kwargs["token_teams"] == []  # public-only
     finally:
         user_context_var.reset(user_token)
@@ -5643,7 +5688,7 @@ async def test_read_resource_with_meta_from_request_context(monkeypatch):
     try:
         test_uri = AnyUrl("file:///test.txt")
         result = await read_resource(test_uri)
-        assert result == "resource content"
+        assert _read_content(result) == "resource content"
         assert captured_kwargs["meta_data"] == {"progressToken": "tok456"}
     finally:
         user_context_var.reset(user_token)
@@ -10428,6 +10473,40 @@ class TestProxyFunctions:
         mock_session.list_tools.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_proxy_list_tools_filters_protocol_app_only_tools(self, monkeypatch):
+        """Direct-proxy tools/list should hide upstream app-only MCP Apps helpers."""
+        monkeypatch.setattr("mcpgateway.services.mcp_apps.settings.mcpgateway_mcp_apps_enabled", True)
+        mock_gateway = MagicMock()
+        mock_gateway.id = "gw-123"
+        mock_gateway.url = "http://remote-gateway.example.com/mcp"
+        mock_gateway.passthrough_headers = None
+
+        model_tool = MagicMock()
+        model_tool.name = "open_widget"
+        model_tool.meta = {"ui": {"audience": ["model"]}}
+        app_tool = MagicMock()
+        app_tool.name = "widget_helper"
+        app_tool.meta = {"ui": {"audience": ["app"]}}
+        mock_result = MagicMock()
+        mock_result.tools = [model_tool, app_tool]
+
+        mock_session = AsyncMock()
+        mock_session.list_tools = AsyncMock(return_value=mock_result)
+        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session.__aexit__ = AsyncMock(return_value=None)
+
+        @asynccontextmanager
+        async def mock_client(*args, **kwargs):
+            yield (None, None, lambda: "session-id")
+
+        with patch("mcpgateway.transports.streamablehttp_transport.streamablehttp_client", mock_client):
+            with patch("mcpgateway.transports.streamablehttp_transport.ClientSession", return_value=mock_session):
+                with patch("mcpgateway.transports.streamablehttp_transport.build_gateway_auth_headers", return_value={}):
+                    result = await tr._proxy_list_tools_to_gateway(mock_gateway, {}, {}, None)
+
+        assert [tool.name for tool in result] == ["open_widget"]
+
+    @pytest.mark.asyncio
     async def test_proxy_list_tools_with_meta(self):
         """Test proxy list_tools forwards _meta to remote gateway."""
         mock_gateway = MagicMock()
@@ -11297,7 +11376,7 @@ class TestDirectProxyMode:
                 with patch("mcpgateway.transports.streamablehttp_transport._proxy_read_resource_to_gateway", return_value=[mock_content]):
                     result = await tr.read_resource("file:///test.txt")
 
-        assert result == "Proxied content"
+        assert _read_content(result) == "Proxied content"
 
     @pytest.mark.asyncio
     async def test_read_resource_direct_proxy_mode_success_blob(self):
@@ -11328,7 +11407,7 @@ class TestDirectProxyMode:
                 with patch("mcpgateway.transports.streamablehttp_transport._proxy_read_resource_to_gateway", return_value=[mock_content]):
                     result = await tr.read_resource("file:///binary.dat")
 
-        assert result == b"Binary data"
+        assert _read_content(result) == b"Binary data"
 
     @pytest.mark.asyncio
     async def test_read_resource_direct_proxy_access_denied_returns_empty(self):
@@ -11532,7 +11611,7 @@ class TestDirectProxyMode:
                     with patch.object(type(tr.mcp_app), "request_context", new_callable=PropertyMock, return_value=mock_request_ctx):
                         result = await tr.read_resource("file:///meta.txt")
 
-        assert result == "Proxied content with meta"
+        assert _read_content(result) == "Proxied content with meta"
         mock_proxy.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -11558,7 +11637,7 @@ class TestDirectProxyMode:
                 mock_rs.read_resource = AsyncMock(return_value=MagicMock(blob=None, text="cached"))
                 result = await tr.read_resource("file:///test.txt")
 
-        assert result == "cached"
+        assert _read_content(result) == "cached"
 
     @pytest.mark.asyncio
     async def test_read_resource_gateway_not_found(self):
@@ -11579,7 +11658,7 @@ class TestDirectProxyMode:
                 mock_rs.read_resource = AsyncMock(return_value=MagicMock(blob=None, text="from-cache"))
                 result = await tr.read_resource("file:///test.txt")
 
-        assert result == "from-cache"
+        assert _read_content(result) == "from-cache"
 
 
 # ---------------------------------------------------------------------------
@@ -13591,7 +13670,7 @@ async def test_read_resource_oauth_enforcement_with_authenticated_context(monkey
         result = await read_resource("file:///test")
 
     mock_check.assert_called_once_with("test-server", {"email": "user@test.com", "teams": ["t1"], "is_authenticated": True, "is_admin": False})
-    assert result == "hello"
+    assert _read_content(result) == "hello"
 
     user_context_var.reset(ctx_token)
     server_id_var.reset(sid_token)
